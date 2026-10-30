@@ -1,0 +1,251 @@
+--------------------------------------------------------------------------------
+---                                                                          ---
+---               Big file of syntax/style for Relict                        ---
+---                                                                          ---
+--------------------------------------------------------------------------------
+
+procedure main is begin
+
+   -- basic function
+   function add of (x, y : int) return int is
+   --/ documentation comment: this function adds two numbers
+   --/ @param x: the first number
+   --/ @param y: the second number
+   --/ @return: the sum of the two numbers
+   begin
+
+      return x + y
+   end function add
+
+   -- single expression function
+   function add of (x, y : int) return int is (x + y)
+
+   -- booleans and full if/else
+   procedure check of (flag1, flag2 : bool) is begin
+      if flag1 and ~flag2 then
+         -- do stuff
+      else if flag2 then
+         -- do other stuff
+      else if ~flag1 then
+         -- do another bit of stuff
+      else
+         -- do last bit of stuff
+      end if
+   end procedure check
+
+   -- return Maybe, use when statement
+   function div of (x, y : float) return Maybe (float) is begin
+   -/
+      multiline comment
+   /-
+      return none when y = 0
+      return some (x / y)
+   end function div
+
+   -- loops
+   procedure loops is begin
+      -- very simple initialization loop
+      mut arr : array (0 ..< 10) of int
+      for i in 0 ..< 10 loop
+         arr (i) := i + 1
+      end loop
+
+      -- interesting semantics:
+      -- we only loop over values that match the binding, skipping vals that don't
+      mut array_of_maybes : array (1 ..< 10) of Maybe (int) := something ()
+      for some (val) in array_of_maybes loop
+         call_function (val)
+      end loop
+
+      mut x := 0
+      while x > 10 loop
+         x += 1
+      end loop
+   end procedure loops
+
+   -- basic record
+   type Point is record
+      x, y : int
+      name : string
+   end record
+
+   -- instantiating with compound literals
+   const p1 : Point := (1, 2, "hello")
+   const p2 : Point := (x => 1, y => 2, name => "hello")
+
+   -- parametrized generic record
+   type GenericPoint of (points : type) is record
+      x, y : points
+      name : string
+   end record
+
+   -- parametrized union type
+   type Maybe of (val : type) is union
+      none : ()
+      some : val
+      some_double : (val, val)
+   end union
+
+   -- instantiation
+   const nothing : Maybe (int) := .none
+   const val := Maybe (int).some (7)
+   const vals : Maybe (int) := .some_double (7, 9)
+
+   type MaybeInt is Maybe (int)
+   const something : MaybeInt := .some (9)
+   const another := MaybeInt.some_double (1, 3)
+
+   -- discrete type
+   type Direction is enum of (left, right, up, down)
+
+   -- instantiation with concrete and inferred type
+   const my_dir := Direction.left
+   const other_dir : Direction := .left
+
+   -- discrete type with backing int, explicit values
+   type Cardinal is enum (uint8) of (north => 1, south => 2, east => 4, west => 8)
+
+   -- loop over values of discrete type
+   for dir of Direction loop
+      move_player (dir)
+   end loop
+
+   -- type alias, semantically these are equivalent
+   type Kilometers is float64
+
+   -- record with methods / decls
+   type Point is record
+      x, y : int
+      name : string
+   with
+      static const zero : Point := (0, 0, "zero")
+
+      function add of (a, b : Point) return Point is begin
+         return (a.x + b.x, a.y + b.y)
+      end function add
+   end record
+
+   -- function-style call
+   Point.add (point1, point2)
+
+   -- method-style call
+   point1:add (point2)
+   point1:add (Point.zero)
+
+   -- case statement
+   function div_or_else of (x, y : float, default : float) return float is begin
+      case (x, y) is
+         (num, 0) if num > 0 => return default
+         _ => begin
+            const res := x / y
+            return res
+         end
+      end case
+   end function div_or_else
+
+   -- case and block expression
+   function try_something of (val : int) return int is begin
+      return case val is
+         0 => begin
+            mut new_val := call_function (val)
+            new_val += 3
+         end with new_val / 2
+
+         _ => 7
+      end case
+   end function try_something
+
+   -- when statement
+   function div_or_else of (x, y : float, default : float) return float is begin
+      return x / y when y ~= 0
+      return default
+   end function div_or_else
+
+   -- if expression
+   function div_or_else of (x, y : float, default : float) return float is begin
+      return if y ~= 0 then x / y else default
+   end function div_or_else
+
+   -- block expression inside if expression
+   function tester of (num : int) return bool is begin
+      const val := if num >= 0 then begin
+         const res := num = 0
+      end with ~res
+      else false
+
+      return val
+   end function tester
+
+   -- else expression, binding const with inferred type
+   function div_or_else of (x, y : float, default : float) return float is begin
+      const res := div (x, y) orelse default
+      return res
+   end function div_or_else
+
+   -- binding variable
+   function div_or_else of (x, y : float, default : float) return float is begin
+      mut res : float := default
+      res := x / y when y ~= 0
+      return res
+   end function div_or_else
+
+   -- static const decl
+   procedure ping is begin
+      socket.ping (my_ip)
+
+      -- can be used above because it is static
+      static const my_ip := "127.0.0.1"
+   end procedure ping
+
+   -- `if .. is` expression for single arm pattern match
+   function div_or_else of (x, y : float, default : float) return float is begin
+      if div (x, y) is some (val) then
+         return val
+      end if
+
+      return x / y when y ~= 0
+      return default
+   end function div_or_else
+
+   -- single case expression function
+   function div_or_else of (x, y : float, default : float) return float is
+      (case (x, y) is
+         (_, 0) => default
+         _ => x / y
+      end case)
+
+   -- call-site reference
+   procedure do_something_else is begin
+      mut s : BigStruct := (1, 2, 3)
+      do_something (in s)
+
+      -- in/out reference semantics, sub-subprogram
+      procedure do_something of (value : in out BigStruct) is begin
+         value.a += value.b
+      end procedure do_something
+   end procedure do_something_else
+
+   -- module
+   module My_Module is
+      type new_int is int
+      function add of (a, b : int) return new_int is (a + b)
+
+      module Nested_Module is
+         function sub of (x, y : int) return new_int is (x - y)
+      end module Nested_Module
+   end module My_Module
+
+   -- import module
+   import My_Module
+
+   const addition : My_Module.new_int := My_Module.add (1, 2)
+   const subtraction := My_Module.Nested_Module.sub (4, 1)
+
+   -- using modules
+   import My_Module using (add)
+   import My_Module.Nested_Module
+
+   add (1, 2)
+   Nested_Module.sub (4, 1)
+
+end procedure main
