@@ -9,12 +9,33 @@ pub fn build(b: *std.Build) !void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const parsing_module = b.addModule("parsing", .{
+        .target = target,
+        .optimize = optimize,
+        .root_source_file = b.path("src/parsing/parsing.zig"),
+    });
+
+    const typechecking_module = b.addModule("typechecking", .{
+        .target = target,
+        .optimize = optimize,
+        .root_source_file = b.path("src/typechecking/typechecking.zig"),
+
+        .imports = &.{
+            .{ .name = "parsing", .module = parsing_module },
+        },
+    });
+
     const main_exe = b.addExecutable(.{
         .name = "my_compiler",
         .root_module = b.createModule(.{
             .target = target,
             .optimize = optimize,
             .root_source_file = b.path("src/main.zig"),
+
+            .imports = &.{
+                .{ .name = "parsing", .module = parsing_module },
+                .{ .name = "typechecking", .module = typechecking_module },
+            },
         }),
     });
     b.getInstallStep().dependOn(&main_exe.step);

@@ -3,16 +3,16 @@ const Parser = @This();
 const std = @import("std");
 const ArenaAllocator = std.heap.ArenaAllocator;
 
-const ast_types = @import("ast_types.zig");
-const Expr = ast_types.Expr;
-const Stmt = ast_types.Stmt;
-const CaseStmtArm = ast_types.Stmt.CaseStmtArm;
-const CaseExprArm = ast_types.Expr.CaseExprArm;
-const Pattern = ast_types.Pattern;
-const Typ = ast_types.Typ;
-const NameTypeBinding = ast_types.NameTypeBinding;
-const BinaryOp = ast_types.BinaryOp;
-const UnaryOp = ast_types.UnaryOp;
+const ast = @import("ast.zig");
+const Expr = ast.Expr;
+const Stmt = ast.Stmt;
+const CaseStmtArm = ast.Stmt.CaseStmtArm;
+const CaseExprArm = ast.Expr.CaseExprArm;
+const Pattern = ast.Pattern;
+const Typ = ast.Typ;
+const NameTypeBinding = ast.NameTypeBinding;
+const BinaryOp = ast.BinaryOp;
+const UnaryOp = ast.UnaryOp;
 const Lexer = @import("Lexer.zig");
 const Token = Lexer.Token;
 
