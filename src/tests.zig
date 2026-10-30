@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const Parser = @import("Parser.zig");
+const Parser = @import("parsing/Parser.zig");
 
 const gpa = std.testing.allocator;
 const io = std.testing.io;
