@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const Parser = @import("Parser.zig");
+const Parser = @import("parsing/Parser.zig");
 
 const parse_test_data =
     \\procedure complicated_types_and_funcs is begin

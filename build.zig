@@ -1,6 +1,11 @@
 const std = @import("std");
 
 pub fn build(b: *std.Build) !void {
+    const gpa = b.allocator;
+    var io_threaded = std.Io.Threaded.init(gpa, .{});
+    defer io_threaded.deinit();
+    const io = io_threaded.io();
+
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
@@ -18,15 +23,23 @@ pub fn build(b: *std.Build) !void {
     const run_step = b.step("run", "Run the program");
     run_step.dependOn(&run_exe.step);
 
-    const tests = b.addTest(.{
-        .root_module = b.createModule(.{
-            .target = target,
-            .optimize = optimize,
-            .root_source_file = b.path("src/tests.zig"),
-        }),
-    });
-
-    const run_tests = b.addRunArtifact(tests);
     const test_step = b.step("test", "Run the tests");
-    test_step.dependOn(&run_tests.step);
+
+    const src_dir = try std.Io.Dir.cwd().openDir(io, "src", .{ .iterate = true });
+    defer src_dir.close(io);
+
+    var src_walker = try src_dir.walk(gpa);
+    while (try src_walker.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+        if (!std.mem.endsWith(u8, entry.basename, "tests.zig")) continue;
+
+        const tests = b.addRunArtifact(b.addTest(.{
+            .root_module = b.createModule(.{
+                .target = target,
+                .optimize = optimize,
+                .root_source_file = b.path(b.pathJoin(&.{ "src", entry.path })),
+            }),
+        }));
+        test_step.dependOn(&tests.step);
+    }
 }
