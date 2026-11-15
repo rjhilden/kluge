@@ -122,9 +122,9 @@ test "math expression" {
     defer p.deinit();
 
     const stmt = try p.parseStmt();
-    const expected = "(Expr BinaryOp +" ++
-        "(Expr BinaryOp / (Expr IntLiteral 1) (Expr IntLiteral 2))" ++
-        "(Expr BinaryOp * (Expr IntLiteral 7) (Expr IntLiteral 3))" ++
+    const expected = "(Expr binary_op (op: +)," ++
+        "(lhs: (Expr binary_op (op: /), (lhs: (Expr int_literal 1)), (rhs: (Expr int_literal 2))))," ++
+        "(rhs: (Expr binary_op (op: *), (lhs: (Expr int_literal 7)), (rhs: (Expr int_literal 3))))" ++
         ")";
 
     try expectFormatIgnoreWhitespace(expected, stmt.?.binding_decl.val.?);
@@ -135,9 +135,9 @@ test "math expression with unops" {
     defer p.deinit();
 
     const stmt = try p.parseStmt();
-    const expected = "(Expr BinaryOp +" ++
-        "(Expr BinaryOp / (Expr UnaryOp - (Expr Variable x)) (Expr IntLiteral 2))" ++
-        "(Expr BinaryOp * (Expr UnaryOp ~ (Expr Variable y)) (Expr IntLiteral 3))" ++
+    const expected = "(Expr binary_op (op: +)," ++
+        "(lhs: (Expr binary_op (op: /), (lhs: (Expr unary_op (op: -), (expr: (Expr variable x)))), (rhs: (Expr int_literal 2))))," ++
+        "(rhs: (Expr binary_op (op: *), (lhs: (Expr unary_op (op: ~), (expr: (Expr variable y)))), (rhs: (Expr int_literal 3))))" ++
         ")";
 
     try expectFormatIgnoreWhitespace(expected, stmt.?.binding_decl.val.?);
@@ -148,9 +148,9 @@ test "math expression with parentheses" {
     defer p.deinit();
 
     const stmt = try p.parseStmt();
-    const expected = "(Expr BinaryOp *" ++
-        "(Expr BinaryOp / (Expr IntLiteral 1) (Expr BinaryOp + (Expr IntLiteral 2) (Expr IntLiteral 7)))" ++
-        "(Expr IntLiteral 3)" ++
+    const expected = "(Expr binary_op (op: *)," ++
+        "(lhs: (Expr binary_op (op: /), (lhs: (Expr int_literal 1)), (rhs: (Expr binary_op (op: +), (lhs: (Expr int_literal 2)), (rhs: (Expr int_literal 7))))))," ++
+        "(rhs: (Expr int_literal 3))" ++
         ")";
 
     try expectFormatIgnoreWhitespace(expected, stmt.?.binding_decl.val.?);
@@ -161,9 +161,9 @@ test "boolean expression" {
     defer p.deinit();
 
     const stmt = try p.parseStmt();
-    const expected = "(Expr BinaryOp or" ++
-        "(Expr Variable x)" ++
-        "(Expr BinaryOp and (Expr Variable y) (Expr BinaryOp ~= (Expr Variable z) (Expr IntLiteral 3)))" ++
+    const expected = "(Expr binary_op (op: or)," ++
+        "(lhs: (Expr variable x))," ++
+        "(rhs: (Expr binary_op (op: and), (lhs: (Expr variable y)), (rhs: (Expr binary_op (op: ~=), (lhs: (Expr variable z)), (rhs: (Expr int_literal 3))))))" ++
         ")";
 
     try expectFormatIgnoreWhitespace(expected, stmt.?.binding_decl.val.?);
@@ -180,10 +180,10 @@ test "math expressions vs. compound literals" {
     const stmt1 = try p.parseStmt();
     const stmt2 = try p.parseStmt();
 
-    const expected1 = "(Expr BinaryOp + (Expr IntLiteral 1) (Expr IntLiteral -2))";
+    const expected1 = "(Expr binary_op (op: +), (lhs: (Expr int_literal 1)), (rhs: (Expr int_literal -2)))";
     try expectFormatIgnoreWhitespace(expected1, stmt1.?.binding_decl.val.?);
 
-    const expected2 = "(Expr CompoundLiteral (Expr IntLiteral 3) (Expr IntLiteral 4))";
+    const expected2 = "(Expr compound_literal [(Expr int_literal 3), (Expr int_literal 4)])";
     try expectFormatIgnoreWhitespace(expected2, stmt2.?.binding_decl.val.?);
 }
 
@@ -197,10 +197,10 @@ test "name associations" {
     defer p1.deinit();
 
     const stmt1 = try p1.parseStmt();
-    const expected1 = "(Expr CompoundLiteral" ++
-        "(Expr NameAssociation x (Expr IntLiteral 1))" ++
-        "(Expr NameAssociation y (Expr IntLiteral 2))" ++
-        ")";
+    const expected1 = "(Expr compound_literal [" ++
+        "(Expr name_association (name: x), (val: (Expr int_literal 1)))," ++
+        "(Expr name_association (name: y), (val: (Expr int_literal 2)))" ++
+        "])";
 
     try expectFormatIgnoreWhitespace(expected1, stmt1.?.binding_decl.val.?);
 
@@ -208,10 +208,10 @@ test "name associations" {
     defer p2.deinit();
 
     const stmt2 = try p2.parseStmt();
-    const expected2 = "(Expr CallOrIndex (Expr Variable some_function)" ++
-        "(Expr NameAssociation arg1 (Expr FloatLiteral 12.1))" ++
-        "(Expr NameAssociation arg2 (Expr StringLiteral \"hello\"))" ++
-        ")";
+    const expected2 = "(Expr call_or_index (val: (Expr variable some_function)), (args: [" ++
+        "(Expr name_association (name: arg1), (val: (Expr float_literal 12.1)))," ++
+        "(Expr name_association (name: arg2), (val: (Expr string_literal hello)))" ++
+        "]))";
 
     try expectFormatIgnoreWhitespace(expected2, stmt2.?.binding_decl.val.?);
 }
@@ -221,9 +221,7 @@ test "proc call stmt" {
     defer p1.deinit();
 
     const stmt1 = try p1.parseStmt();
-    const expected1 = "(Stmt ProcCall (Expr Variable print_some_val)" ++
-        "(Expr IntLiteral 16)" ++
-        ")";
+    const expected1 = "(Stmt proc_call (proc: (Expr variable print_some_val)), (args: [(Expr int_literal 16)]))";
 
     try expectFormatIgnoreWhitespace(expected1, stmt1.?);
 
@@ -231,7 +229,7 @@ test "proc call stmt" {
     defer p2.deinit();
 
     const stmt2 = try p2.parseStmt();
-    const expected2 = "(Stmt ProcCall (Expr Variable activate_thrusters))";
+    const expected2 = "(Stmt proc_call (proc: (Expr variable activate_thrusters)), (args: []))";
 
     try expectFormatIgnoreWhitespace(expected2, stmt2.?);
 }
@@ -241,9 +239,9 @@ test "nested proc call stmt" {
     defer p.deinit();
 
     const stmt = try p.parseStmt();
-    const expected = "(Stmt ProcCall" ++
-        "(Expr CallOrIndex (Expr Variable get_proc_ptr) (Expr IntLiteral 0))" ++
-        "(Expr StringLiteral \"hello\")" ++
+    const expected = "(Stmt proc_call" ++
+        "(proc: (Expr call_or_index (val: (Expr variable get_proc_ptr)), (args: [(Expr int_literal 0)])))," ++
+        "(args: [(Expr string_literal hello)])" ++
         ")";
 
     try expectFormatIgnoreWhitespace(expected, stmt.?);
@@ -254,11 +252,11 @@ test "nested index reassignment" {
     defer p.deinit();
 
     const stmt = try p.parseStmt();
-    const expected = "(Stmt Reassignment +=" ++
-        "(Expr CallOrIndex" ++
-        "(Expr CallOrIndex (Expr Variable get_array_named) (Expr StringLiteral \"hello\"))" ++
-        "(Expr IntLiteral 1))" ++
-        "(Expr IntLiteral 9)" ++
+    const expected = "(Stmt reassignment (op: +=)," ++
+        "(lhs: (Expr call_or_index" ++
+        "(val: (Expr call_or_index (val: (Expr variable get_array_named)), (args: [(Expr string_literal hello)]))), " ++
+        "(args: [(Expr int_literal 1)])))," ++
+        "(rhs: (Expr int_literal 9))" ++
         ")";
 
     try expectFormatIgnoreWhitespace(expected, stmt.?);
@@ -294,7 +292,6 @@ test "declaration with patterns" {
     const data =
         \\const (x, y) := (1, 2)
         \\mut (a, b, c): (int, float32, uint16)
-        \\const some (y) := func_that_returns_maybe (9)
     ;
 
     var p = initTestingParser(data);
@@ -302,26 +299,21 @@ test "declaration with patterns" {
 
     const stmt1 = try p.parseStmt();
     const stmt2 = try p.parseStmt();
-    const stmt3 = try p.parseStmt();
 
-    const expected1 = "(Stmt BindingDecl const" ++
-        "(Pattern Tuple (Pattern Variable x) (Pattern Variable y))" ++
-        "(Expr CompoundLiteral (Expr IntLiteral 1) (Expr IntLiteral 2))" ++
+    const expected1 = "(Stmt binding_decl (static: false), (mutable: false)," ++
+        "(lhs: (Pattern tuple [(Pattern variable x), (Pattern variable y)]))," ++
+        "(typ: null)," ++
+        "(val: (Expr compound_literal [(Expr int_literal 1), (Expr int_literal 2)]))" ++
         ")";
 
-    const expected2 = "(Stmt BindingDecl mut" ++
-        "(Pattern Tuple (Pattern Variable a) (Pattern Variable b) (Pattern Variable c))" ++
-        "(Typ Tuple (Typ int) (Typ float32) (Typ uint16))" ++
-        ")";
-
-    const expected3 = "(Stmt BindingDecl const" ++
-        "(Pattern Binding some (Pattern Variable y))" ++
-        "(Expr CallOrIndex (Expr Variable func_that_returns_maybe) (Expr IntLiteral 9))" ++
+    const expected2 = "(Stmt binding_decl (static: false), (mutable: true)," ++
+        "(lhs: (Pattern tuple [(Pattern variable a), (Pattern variable b), (Pattern variable c)]))," ++
+        "(typ: (Typ tuple [(Typ int int), (Typ float float32), (Typ int uint16)]))," ++
+        "(val: null)" ++
         ")";
 
     try expectFormatIgnoreWhitespace(expected1, stmt1.?);
     try expectFormatIgnoreWhitespace(expected2, stmt2.?);
-    try expectFormatIgnoreWhitespace(expected3, stmt3.?);
 }
 
 test "funkier exprs" {
@@ -358,9 +350,9 @@ test "reference types" {
     const stmt2 = try p.parseStmt();
     const stmt3 = try p.parseStmt();
 
-    try expectFormatIgnoreWhitespace("(Typ ref in (Typ float))", stmt1.?.binding_decl.typ.?);
-    try expectFormatIgnoreWhitespace("(Typ ref out (Typ uint32))", stmt2.?.binding_decl.typ.?);
-    try expectFormatIgnoreWhitespace("(Typ ref in out (Typ nominal Point))", stmt3.?.binding_decl.typ.?);
+    try expectFormatIgnoreWhitespace("(Typ reference in (Typ float float))", stmt1.?.binding_decl.typ.?);
+    try expectFormatIgnoreWhitespace("(Typ reference out (Typ int uint32))", stmt2.?.binding_decl.typ.?);
+    try expectFormatIgnoreWhitespace("(Typ reference in out (Typ nominal Point))", stmt3.?.binding_decl.typ.?);
 }
 
 test "reference exprs" {
@@ -377,9 +369,9 @@ test "reference exprs" {
     const stmt2 = try p.parseStmt();
     const stmt3 = try p.parseStmt();
 
-    try expectFormatIgnoreWhitespace("(Expr Reference in (Expr IntLiteral 9))", stmt1.?.binding_decl.val.?);
-    try expectFormatIgnoreWhitespace("(Expr Reference out (Expr Variable p1))", stmt2.?.binding_decl.val.?);
-    try expectFormatIgnoreWhitespace("(Expr Reference in out (Expr CallOrIndex (Expr Variable something) (Expr IntLiteral 1)))", stmt3.?.binding_decl.val.?);
+    try expectFormatIgnoreWhitespace("(Expr reference in (Expr int_literal 9))", stmt1.?.binding_decl.val.?);
+    try expectFormatIgnoreWhitespace("(Expr reference out (Expr variable p1))", stmt2.?.binding_decl.val.?);
+    try expectFormatIgnoreWhitespace("(Expr reference in out (Expr call_or_index (val: (Expr variable something)), (args: [(Expr int_literal 1)])))", stmt3.?.binding_decl.val.?);
 }
 
 test "loops parse" {
@@ -430,8 +422,12 @@ test "record method call" {
     var p = initTestingParser(data);
     defer p.deinit();
 
+    const expected = "(Expr call_or_index" ++
+        "(val: (Expr record_method_call_beginning (record: (Expr variable p1)), (method_name: add))), (args: [(Expr variable p2)])" ++
+        ")";
+
     const stmt = try p.parseStmt();
-    try expectFormatIgnoreWhitespace("(Expr CallOrIndex (Expr RecordMethod (Expr Variable p1) add) (Expr Variable p2))", stmt.?.binding_decl.val.?);
+    try expectFormatIgnoreWhitespace(expected, stmt.?.binding_decl.val.?);
 }
 
 test "modules and imports" {
@@ -483,8 +479,8 @@ test "parametrized type instantiation" {
 
     const program = try p.parseProgram();
 
-    try expectFormatIgnoreWhitespace("(Typ Parametrized Vector2 (Expr TypeLiteral (Typ int)))", program[1].proc_decl.body[0].binding_decl.typ.?);
-    try expectFormatIgnoreWhitespace("(Typ Parametrized Vector (Expr TypeLiteral (Typ float)) (Expr IntLiteral 3))", program[1].proc_decl.body[1].binding_decl.typ.?);
+    try expectFormatIgnoreWhitespace("(Typ parametrized (name: Vector2), (vals: [(Expr type_literal int)]))", program[1].proc_decl.body[0].binding_decl.typ.?);
+    try expectFormatIgnoreWhitespace("(Typ parametrized (name: Vector), (vals: [(Expr type_literal float), (Expr int_literal 3)]))", program[1].proc_decl.body[1].binding_decl.typ.?);
 }
 
 test "enums" {

@@ -19,6 +19,16 @@ const Token = Lexer.Token;
 lexer: Lexer,
 arena: ArenaAllocator,
 temp_allocator: ArenaAllocator,
+// TODO: use this for good error reporting
+/// Will be non-null with info if any parsing method returns an error
+err: ?*const ParseError,
+
+/// User-facing errors. Allocated in the same arena
+const ParseError = struct {
+    msg: []const u8,
+    line: usize,
+    col: usize,
+};
 
 pub const Error = Lexer.Error || error{
     TokenValParseError,
@@ -41,12 +51,14 @@ pub fn init(arena: ArenaAllocator, temp_allocator: ArenaAllocator, data: [:0]con
         .lexer = .init(data),
         .arena = arena,
         .temp_allocator = temp_allocator,
+        .err = null,
     };
 }
 
+/// Clears ALL memory allocated by this Parser, including the entire AST
 pub fn deinit(self: *Parser) void {
-    _ = self.arena.reset(.free_all);
-    _ = self.temp_allocator.reset(.free_all);
+    self.arena.deinit();
+    self.temp_allocator.deinit();
 }
 
 pub fn parseProgram(self: *Parser) Error![]const Stmt {
@@ -374,8 +386,6 @@ pub fn parseStmt(self: *Parser) Error!?*Stmt {
                 if (!BinaryOp.fromStringIs(assign.getVal(), .assign)) return Error.InvalidOperator;
 
                 const expr = try self.expectParse(Expr);
-                if (expr.* == .compound_literal and typ == null and lhs.* != .tuple) return Error.CannotInferType;
-
                 break :val .{ .binding_decl = .{
                     .static = static,
                     .mutable = mutable,
@@ -432,7 +442,7 @@ pub fn parseStmt(self: *Parser) Error!?*Stmt {
                 break :val .{ .reassignment = .{
                     .lhs = lhs,
                     .rhs = rhs,
-                    .operation = op,
+                    .op = op,
                 } };
             }
 
@@ -691,8 +701,10 @@ fn parseExprPratt(self: *Parser, min_precedence: i32) Error!?*Expr {
         if (op.isRange()) {
             val = self.alloc(Expr{ .range = .{
                 .start = val,
-                .end = rhs,
-                .end_inclusive = op == .range_inclusive,
+                .end = .{
+                    .val = rhs,
+                    .inclusive = op == .range_inclusive,
+                },
             } });
         } else {
             val = self.alloc(Expr{ .binary_op = .{
@@ -779,7 +791,6 @@ fn parseExprBase(self: *Parser) Error!?*Expr {
             const exprs = try self.parseZeroOrMoreSepBy(.comma, Expr);
             try self.expectTokenSkipNewline(.rparen);
 
-            if (exprs.len == 0) return Error.EmptyParentheses;
             if (exprs.len == 1) break :val exprs[0];
 
             break :val .{ .compound_literal = exprs };
@@ -822,7 +833,9 @@ fn parseExprBase(self: *Parser) Error!?*Expr {
 
             var args: ?[]const Expr = null;
             if (try self.peekTokenSkipNewlineIs(.lparen)) {
+                self.discardTokenSkipNewline();
                 args = try self.parseZeroOrMoreSepBy(.comma, Expr);
+                try self.expectTokenSkipNewline(.rparen);
             }
 
             break :val .{ .inferred_variant = .{
@@ -905,7 +918,6 @@ fn parseExprTrailing(self: *Parser, base: *Expr) Error!*Expr {
                 val = self.alloc(Expr{ .range = .{
                     .start = val,
                     .end = null,
-                    .end_inclusive = false,
                 } });
             },
             else => {
@@ -1259,5 +1271,3 @@ fn parseCaseArm(T: type) fn (*Parser) Error!?*T {
         else => @compileError("invalid type passed to Parser.parseCaseArm"),
     };
 }
-
-// TODO: some way of making type aliases distinct, `newtype` keyword probably

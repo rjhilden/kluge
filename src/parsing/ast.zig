@@ -1,5 +1,5 @@
 const std = @import("std");
-const Writer = std.Io.Writer;
+const deriveFormat = @import("parsing.zig").deriveFormat;
 
 pub const Stmt = union(enum) {
     fn_decl: struct {
@@ -21,12 +21,12 @@ pub const Stmt = union(enum) {
         decls: []const Stmt,
     },
     binding_decl: struct {
-        // type AND/OR val must be non-null
+        static: bool,
+        mutable: bool,
         lhs: *const Pattern,
+        // type AND/OR val must be non-null
         typ: ?*const Typ, // is null if type inferred
         val: ?*const Expr, // is null if undefined
-        mutable: bool,
-        static: bool,
     },
     import_stmt: struct {
         module_name: *const Expr, // can be a dot expr
@@ -38,9 +38,9 @@ pub const Stmt = union(enum) {
         typ: *const Typ,
     },
     reassignment: struct {
+        op: BinaryOp, // is it assign, or add_assign, etc.
         lhs: *const Expr,
         rhs: *const Expr,
-        operation: BinaryOp, // is it assign, or add_assign, etc.
     },
     if_stmt: struct {
         const IfStmt = @This();
@@ -95,23 +95,7 @@ pub const Stmt = union(enum) {
             block: []const Stmt,
         },
 
-        pub fn format(self: *const CaseStmtArm, writer: *Writer) Writer.Error!void {
-            try writer.print("(CaseStmtArm {f}", .{self.pat});
-            if (self.cond) |cond| {
-                try writer.print(" (Cond {f})", .{cond});
-            }
-            try writer.print(" (Body", .{});
-            switch (self.body) {
-                .stmt => |stmt| try writer.print(" {f}", .{stmt}),
-                .block => |block| {
-                    try writer.print("\n", .{});
-                    for (block) |stmt| {
-                        try writer.print("    {f}\n", .{stmt});
-                    }
-                },
-            }
-            try writer.print("))", .{});
-        }
+        pub const format = deriveFormat(@This());
     };
 
     // a subset of stmt which should be analyzed in the first pass, the only
@@ -131,170 +115,17 @@ pub const Stmt = union(enum) {
         };
     }
 
-    pub fn format(self: *const Stmt, writer: *Writer) Writer.Error!void {
-        switch (self.*) {
-            .fn_decl => |info| {
-                try writer.print("(Stmt FnDecl {s}", .{info.name});
-                if (info.args) |args| {
-                    try writer.print(" (Args\n", .{});
-                    if (args.len >= 1) try writer.print("  {f}\n", .{args[0]});
-                    for (args[1..]) |arg| {
-                        try writer.print("  {f}\n", .{arg});
-                    }
-                    try writer.print(")", .{});
-                }
-                try writer.print(" {f} (Body ", .{info.ret_typ});
-                switch (info.body) {
-                    .block => |block| {
-                        try writer.print("(Block\n", .{});
-                        for (block) |stmt| {
-                            try writer.print("    {f}\n", .{stmt});
-                        }
-                        try writer.print(")", .{});
-                    },
-                    .expr => |expr| try writer.print("{f}", .{expr}),
-                }
-                try writer.print(")", .{});
-            },
-            .proc_decl => |info| {
-                try writer.print("(Stmt ProcDecl {s}", .{info.name});
-                if (info.args) |args| {
-                    try writer.print(" (Args\n", .{});
-                    if (args.len >= 1) try writer.print("  {f}\n", .{args[0]});
-                    for (args[1..]) |arg| {
-                        try writer.print("  {f}\n", .{arg});
-                    }
-                    try writer.print(")", .{});
-                }
-                try writer.print(" (Body (Block\n", .{});
-                for (info.body) |stmt| {
-                    try writer.print("    {f}\n", .{stmt});
-                }
-                try writer.print(")))", .{});
-            },
-            .module_decl => |info| {
-                try writer.print("(Stmt ModuleDecl {s} (Body\n", .{info.name});
-                for (info.decls) |stmt| {
-                    try writer.print("    {f}\n", .{stmt});
-                }
-                try writer.print("))", .{});
-            },
-            .binding_decl => |info| {
-                const static = if (info.static) " static" else "";
-                const mutability = if (info.mutable) " mut" else " const";
-                try writer.print("(Stmt BindingDecl{s}{s} {f} ", .{ static, mutability, info.lhs });
-                if (info.typ) |typ| try writer.print("{f} ", .{typ});
-                if (info.val) |val| try writer.print("{f}", .{val});
-                try writer.print(")", .{});
-            },
-            .import_stmt => |info| {
-                try writer.print("(Stmt ImportStmt {f}", .{info.module_name});
-                if (info.usings) |usings| {
-                    try writer.print("(Using", .{});
-                    for (usings) |using| {
-                        try writer.print(" {s}", .{using});
-                    }
-                    try writer.print(")", .{});
-                }
-                try writer.print(")", .{});
-            },
-            .typedef => |info| {
-                try writer.print("(Stmt Typedef {s}", .{info.name});
-                if (info.parameters) |params| {
-                    try writer.print(" (Parameters", .{});
-                    for (params) |param| {
-                        try writer.print(" {f}", .{param});
-                    }
-                    try writer.print(")", .{});
-                }
-                try writer.print(" {f})", .{info.typ});
-            },
-            .reassignment => |info| try writer.print("(Stmt Reassignment {f} {f} {f})", .{ info.operation, info.lhs, info.rhs }),
-            .if_stmt => |info| {
-                try writer.print("(Stmt IfStmt {f} (Then\n", .{info.cond});
-                for (info.then) |stmt| {
-                    try writer.print("    {f}\n", .{stmt});
-                }
-                try writer.print(")", .{});
-                if (info.@"else") |else_info| {
-                    try writer.print(" (Else ", .{});
-                    switch (else_info) {
-                        .@"if" => |if_info| {
-                            const else_stmt = Stmt{ .if_stmt = if_info.* };
-                            try writer.print("{f}", .{else_stmt});
-                        },
-                        .block => |block| {
-                            try writer.print("(Block\n", .{});
-                            for (block) |stmt| {
-                                try writer.print("    {f}\n", .{stmt});
-                            }
-                            try writer.print(")", .{});
-                        },
-                    }
-                    try writer.print(")", .{});
-                }
-                try writer.print(")", .{});
-            },
-            .when_stmt => |info| try writer.print("(Stmt WhenStmt {f} {f})", .{ info.cond, info.stmt }),
-            .case_stmt => |info| {
-                try writer.print("(Stmt CaseStmt {f} (Arms\n", .{info.val});
-                for (info.arms) |arm| try writer.print("        {f}\n", .{arm});
-                try writer.print("    ))", .{});
-            },
-            .proc_call => |info| {
-                try writer.print("(Stmt ProcCall {f}", .{info.proc});
-                for (info.args) |expr| {
-                    try writer.print(" {f}", .{expr});
-                }
-                try writer.print(")", .{});
-            },
-            .discard_fn_call => |info| {
-                try writer.print("(Stmt DiscardFnCall {f}", .{info.function});
-                for (info.args) |expr| {
-                    try writer.print(" {f}", .{expr});
-                }
-                try writer.print(")", .{});
-            },
-            .for_loop => |info| {
-                try writer.print("(Stmt ForLoop {f}", .{info.loop_pat});
-                switch (info.val) {
-                    .in => |expr| try writer.print(" in {f}", .{expr}),
-                    .of => |typ| try writer.print(" of {f}", .{typ}),
-                }
-                try writer.print(" (Body\n", .{});
-                for (info.body) |stmt| {
-                    try writer.print("    {f}\n", .{stmt});
-                }
-                try writer.print("))", .{});
-            },
-            .while_loop => |info| {
-                try writer.print("(Stmt WhileLoop {f} (Body\n", .{info.cond});
-                for (info.body) |stmt| {
-                    try writer.print("    {f}\n", .{stmt});
-                }
-                try writer.print("))", .{});
-            },
-            .loop => |body| {
-                try writer.print("(Stmt Loop (Body\n", .{});
-                for (body) |stmt| {
-                    try writer.print("    {f}\n", .{stmt});
-                }
-                try writer.print("))", .{});
-            },
-            .exit_stmt => try writer.print("(Stmt ExitStmt)", .{}),
-            .continue_stmt => try writer.print("(Stmt ContinueStmt)", .{}),
-            .return_stmt => |stmt| try writer.print("(Stmt Return {f})", .{stmt}),
-        }
-    }
+    pub const format = deriveFormat(@This());
 };
 
 pub const NameTypeBinding = struct {
     name: []const u8,
     typ: *const Typ,
 
-    pub fn format(self: *const NameTypeBinding, writer: *Writer) Writer.Error!void {
-        try writer.print("(NameTypeBinding {s} {f})", .{ self.name, self.typ });
-    }
+    pub const format = deriveFormat(@This());
+    // pub fn format(self: *const NameTypeBinding, writer: *Writer) Writer.Error!void {
+    //     try writer.print("(NameTypeBinding {s} {f})", .{ self.name, self.typ });
+    // }
 };
 
 pub const Expr = union(enum) {
@@ -308,6 +139,12 @@ pub const Expr = union(enum) {
         val: *const Expr,
         read: bool,
         write: bool,
+
+        pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            const in = if (self.read) "in " else "";
+            const out = if (self.write) "out " else "";
+            try writer.print("{s}{s}{f}", .{ in, out, self.val });
+        }
     },
     compound_literal: []const Expr,
     name_association: struct {
@@ -326,7 +163,7 @@ pub const Expr = union(enum) {
     },
     call_or_index: struct {
         val: *const Expr,
-        args: []const Expr,
+        args: []const Expr, // if index, this can be a range to slice the array
     },
 
     if_expr: struct {
@@ -358,26 +195,26 @@ pub const Expr = union(enum) {
         val: *const Expr,
     },
     unary_op: struct {
-        expr: *const Expr,
         op: UnaryOp,
+        expr: *const Expr,
     },
     binary_op: struct {
+        op: BinaryOp,
         lhs: *const Expr,
         rhs: *const Expr,
-        op: BinaryOp,
     },
 
     pub const RangeExpr = struct {
         start: *const Expr,
-        end: ?*const Expr,
-        end_inclusive: bool,
+        end: ?RangeEnd,
 
-        pub fn format(self: *const RangeExpr, writer: *Writer) Writer.Error!void {
-            const op = if (self.end_inclusive) "..=" else "..<";
-            try writer.print("(Expr Range {s} (Start {f})", .{ op, self.start });
-            if (self.end) |expr| try writer.print(" (End {f})", .{expr});
-            try writer.print(")", .{});
-        }
+        pub const RangeEnd = struct {
+            inclusive: bool,
+            val: *const Expr,
+            pub const format = deriveFormat(@This());
+        };
+
+        pub const format = deriveFormat(@This());
     };
 
     pub const CaseExprArm = struct {
@@ -385,60 +222,10 @@ pub const Expr = union(enum) {
         cond: ?*const Expr,
         body: *const Expr,
 
-        pub fn format(self: *const CaseExprArm, writer: *Writer) Writer.Error!void {
-            try writer.print("(CaseExprArm {f}", .{self.pat});
-            if (self.cond) |cond| {
-                try writer.print("(Cond {f})", .{cond});
-            }
-            try writer.print(" {f})", .{self.body});
-        }
+        pub const format = deriveFormat(@This());
     };
 
-    pub fn format(self: *const Expr, writer: *Writer) Writer.Error!void {
-        switch (self.*) {
-            .int_literal => |val| try writer.print("(Expr IntLiteral {d})", .{val}),
-            .float_literal => |val| try writer.print("(Expr FloatLiteral {d})", .{val}),
-            .bool_literal => |val| try writer.print("(Expr BoolLiteral {any})", .{val}),
-            .string_literal => |val| try writer.print("(Expr StringLiteral \"{s}\")", .{val}),
-            .type_literal => |val| try writer.print("(Expr TypeLiteral {f})", .{val}),
-            .variable => |val| try writer.print("(Expr Variable {s})", .{val}),
-            .reference => |info| {
-                const in = if (info.read) "in " else "";
-                const out = if (info.write) "out " else "";
-                try writer.print("(Expr Reference {s}{s}{f})", .{ in, out, info.val });
-            },
-            .compound_literal => |vals| {
-                try writer.print("(Expr CompoundLiteral", .{});
-                for (vals) |val| {
-                    try writer.print(" {f}", .{val});
-                }
-                try writer.print(")", .{});
-            },
-            .name_association => |info| try writer.print("(Expr NameAssociation {s} {f})", .{ info.name, info.val }),
-            .range => |range| try writer.print("{f}", .{range}),
-
-            .record_field => |info| try writer.print("(Expr RecordField {f} {s})", .{ info.record, info.field_name }),
-            .record_method_call_beginning => |info| try writer.print("(Expr RecordMethod {f} {s})", .{ info.record, info.method_name }),
-            .call_or_index => |info| {
-                try writer.print("(Expr CallOrIndex {f}", .{info.val});
-                for (info.args) |expr| {
-                    try writer.print(" {f}", .{expr});
-                }
-                try writer.print(")", .{});
-            },
-            .if_expr => |info| try writer.print("(Expr If {f} {f} {f})", .{ info.cond, info.then, info.@"else" }),
-            .case_expr => |info| {
-                try writer.print("(Expr Case {f} (Arms\n", .{info.val});
-                for (info.arms) |arm| {
-                    try writer.print(" {f}", .{arm});
-                }
-                try writer.print("))", .{});
-            },
-            .unary_op => |info| try writer.print("(Expr UnaryOp {f} {f})", .{ info.op, info.expr }),
-            .binary_op => |info| try writer.print("(Expr BinaryOp {f} {f} {f})", .{ info.op, info.lhs, info.rhs }),
-            else => @panic("not implemented"),
-        }
-    }
+    pub const format = deriveFormat(@This());
 };
 
 pub const UnaryOp = enum {
@@ -464,7 +251,7 @@ pub const UnaryOp = enum {
         return false;
     }
 
-    pub fn format(self: @This(), writer: *Writer) Writer.Error!void {
+    pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
             .negate => try writer.print("-", .{}),
             .not => try writer.print("~", .{}),
@@ -601,7 +388,7 @@ pub const BinaryOp = enum {
         return false;
     }
 
-    pub fn format(self: @This(), writer: *Writer) Writer.Error!void {
+    pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
         switch (self) {
             .add => try writer.print("+", .{}),
             .sub => try writer.print("-", .{}),
@@ -646,9 +433,20 @@ pub const Typ = union(enum) {
     int: struct {
         signed: bool,
         bits: ?IntBits,
+
+        pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            const sign = if (self.signed) "" else "u";
+            const bits = if (self.bits) |bits| @tagName(bits) else "";
+            try writer.print("{s}int{s}", .{ sign, bits });
+        }
     },
     float: struct {
         bits: ?FloatBits,
+
+        pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            const bits = if (self.bits) |bits| @tagName(bits) else "";
+            try writer.print("float{s}", .{bits});
+        }
     },
     bool: struct {},
     string: struct {},
@@ -658,6 +456,12 @@ pub const Typ = union(enum) {
         referee: *const Typ,
         read: bool,
         write: bool,
+
+        pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
+            const in = if (self.read) "in " else "";
+            const out = if (self.write) "out " else "";
+            try writer.print("{s}{s}{f}", .{ in, out, self.referee });
+        }
     },
     module_type: struct {
         modules: []const []const u8,
@@ -700,81 +504,7 @@ pub const Typ = union(enum) {
         @"64",
     };
 
-    pub fn format(self: *const Typ, writer: *Writer) Writer.Error!void {
-        switch (self.*) {
-            .int => |info| {
-                const sign = if (info.signed) "" else "u";
-                const bits = if (info.bits) |b| @tagName(b) else "";
-                try writer.print("(Typ {s}int{s})", .{ sign, bits });
-            },
-            .float => |info| {
-                const bits = if (info.bits) |b| @tagName(b) else "";
-                try writer.print("(Typ float{s})", .{bits});
-            },
-            .bool => try writer.print("(Typ bool)", .{}),
-            .string => try writer.print("(Typ string)", .{}),
-            .nominal => |name| try writer.print("(Typ nominal {s})", .{name}),
-            .typ => try writer.print("(Typ typ)", .{}),
-            .reference => |info| {
-                const in = if (info.read) "in" else "";
-                const out = if (info.write) "out" else "";
-                try writer.print("(Typ ref {s} {s} {f})", .{ in, out, info.referee });
-            },
-            .module_type => |info| {
-                try writer.print("(Typ ModuleTyp (", .{});
-                if (info.modules.len > 1) try writer.print("{s}", .{info.modules[0]});
-                for (info.modules[1..]) |mod| try writer.print(" {s}", .{mod});
-                try writer.print(") {s})", .{info.identifier});
-            },
-
-            .tuple => |types| {
-                try writer.print("(Typ Tuple", .{});
-                for (types) |typ| {
-                    try writer.print(" {f}", .{typ});
-                }
-                try writer.print(")", .{});
-            },
-            .discrete => |info| {
-                _ = info;
-            },
-            .array => |info| {
-                try writer.print("(Typ Array ", .{});
-                if (info.range) |range| {
-                    try writer.print("{f} ", .{range});
-                }
-                try writer.print("{f})", .{info.elem_typ});
-            },
-            .record => |info| {
-                try writer.print("(Typ Record (Fields\n", .{});
-                for (info.fields) |field| {
-                    try writer.print("  {f}", .{field});
-                }
-                try writer.print(") (Decls\n", .{});
-                for (info.decls) |decl| {
-                    try writer.print("    {f}", .{decl});
-                }
-                try writer.print("))", .{});
-            },
-            .@"union" => |info| {
-                try writer.print("(Typ Union (Fields\n", .{});
-                for (info.variants) |variant| {
-                    try writer.print("  {f}", .{variant});
-                }
-                try writer.print(") (Decls\n", .{});
-                for (info.decls) |decl| {
-                    try writer.print("    {f}", .{decl});
-                }
-                try writer.print("))", .{});
-            },
-            .parametrized => |info| {
-                try writer.print("(Typ Parametrized {s}", .{info.name});
-                for (info.vals) |val| {
-                    try writer.print(" {f}", .{val});
-                }
-                try writer.print(")", .{});
-            },
-        }
-    }
+    pub const format = deriveFormat(@This());
 };
 
 pub const Pattern = union(enum) {
@@ -792,34 +522,5 @@ pub const Pattern = union(enum) {
         args: []const Pattern,
     },
 
-    pub fn format(self: *const Pattern, writer: *Writer) Writer.Error!void {
-        switch (self.*) {
-            .wildcard => try writer.print("(Pattern Wildcard)", .{}),
-            .tuple => |pats| {
-                try writer.print("(Pattern Tuple", .{});
-                for (pats) |pat| {
-                    try writer.print(" {f}", .{pat});
-                }
-                try writer.print(")", .{});
-            },
-            .literal => |info| {
-                try writer.print("(Pattern Literal ", .{});
-                switch (info) {
-                    .int => |val| try writer.print("{d}", .{val}),
-                    .float => |val| try writer.print("{d}", .{val}),
-                    .boolean => |val| try writer.print("{any}", .{val}),
-                    .string => |val| try writer.print("{s}", .{val}),
-                }
-                try writer.print(")", .{});
-            },
-            .variable => |info| try writer.print("(Pattern Variable {s})", .{info}),
-            .binding => |info| {
-                try writer.print("(Pattern Binding {s}", .{info.identifier});
-                for (info.args) |arg| {
-                    try writer.print(" {f}", .{arg});
-                }
-                try writer.print(")", .{});
-            },
-        }
-    }
+    pub const format = deriveFormat(@This());
 };
