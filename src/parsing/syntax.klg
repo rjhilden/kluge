@@ -1,6 +1,7 @@
 --------------------------------------------------------------------------------
 ---                                                                          ---
----               Big file of syntax/style for Relict                        ---
+---                    Big file of syntax/style for Kluge                    ---
+---          This file will not typecheck and it is not intended to          ---
 ---                                                                          ---
 --------------------------------------------------------------------------------
 
@@ -13,7 +14,6 @@ procedure main is begin
    --/ @param y: the second number
    --/ @return: the sum of the two numbers
    begin
-
       return x + y
    end function add
 
@@ -75,11 +75,31 @@ procedure main is begin
 
    -- instantiating with compound literals
    const p1 : Point := (1, 2, "hello")
-   const p2 : Point := (x => 1, y => 2, name => "hello")
+   const p2 : Point := (name => "hello", x => 1, y => 2)
+   -- this one won't typecheck because the others don't have default values
+   const p3 : Point := (name => "empty", others => default)
+
+   -- record with default values
+   type PointWithDefaults is record
+      x, y : int := 0
+   end record
+
+   -- using default initializer for all fields, some fields
+   const default_point : PointWithDefaults := (others => default)
+   const partially_default : PointWithDefaults := (x => 8, others => default)
+
+   -- function with default values
+   function multiply of (num : int, by : int := 2, by_other : int := 3) return int is
+      (num * by * by_other)
+
+   -- specifying different combinations of parameters
+   discard multiply (3)
+   discard multiply (2, 7)
+   discard multiply (2, by_other => 8, others => default)
 
    -- parametrized generic record
-   type GenericPoint of (points : type) is record
-      x, y : points
+   type GenericPoint of (coord : type) is record
+      x, y : coord
       name : string
    end record
 
@@ -91,13 +111,13 @@ procedure main is begin
    end union
 
    -- instantiation
-   const nothing : Maybe (int) := .none
-   const val := Maybe (int).some (7)
-   const vals : Maybe (int) := .some_double (7, 9)
+   const nothing : Maybe (int) := .none -- you can leave off the => () if the type is unit
+   const val := Maybe (int).some => (7) -- fully qualified union variant
+   const vals : Maybe (int) := .some_double => (7, 9) -- inferred variant
 
-   type MaybeInt is Maybe (int)
-   const something : MaybeInt := .some (9)
-   const another := MaybeInt.some_double (1, 3)
+   type MaybeInt is Maybe (int) -- type aliasing an instatiation of a parametrized type
+   const something : MaybeInt := .some => (9)
+   const another := MaybeInt.some_double => (1, 3)
 
    -- discrete type
    type Direction is enum of (left, right, up, down)
@@ -124,22 +144,28 @@ procedure main is begin
    with
       static const zero : Point := (0, 0, "zero")
 
-      function add of (a, b : Point) return Point is begin
-         return (a.x + b.x, a.y + b.y)
+      -- inner method definition
+      function add with Point of (other : Point) return Point is begin
+         return (self.x + other.x, self.y + other.y)
       end function add
    end record
+
+   -- extending type with new method
+   function sub with Point of (other : Point) return Point is
+      ((self.x - other.x, self.y - other.y))
 
    -- function-style call
    Point.add (point1, point2)
 
    -- method-style call
    point1:add (point2)
+   point1:sub (point2)
    point1:add (Point.zero)
 
    -- case statement
-   function div_or_else of (x, y : float, default : float) return float is begin
+   function div_or_else of (x, y : float, fallback : float) return float is begin
       case (x, y) is
-         (num, 0) if num > 0 => return default
+         (num, 0) if num > 0 => return fallback
          _ => begin
             const res := x / y
             return res
@@ -160,14 +186,14 @@ procedure main is begin
    end function try_something
 
    -- when statement
-   function div_or_else of (x, y : float, default : float) return float is begin
+   function div_or_else of (x, y : float, fallback : float) return float is begin
       return x / y when y ~= 0
-      return default
+      return fallback
    end function div_or_else
 
    -- if expression
-   function div_or_else of (x, y : float, default : float) return float is begin
-      return if y ~= 0 then x / y else default
+   function div_or_else of (x, y : float, fallback : float) return float is begin
+      return if y ~= 0 then x / y else fallback
    end function div_or_else
 
    -- block expression inside if expression
@@ -180,15 +206,15 @@ procedure main is begin
       return val
    end function tester
 
-   -- else expression, binding const with inferred type
-   function div_or_else of (x, y : float, default : float) return float is begin
-      const res := div (x, y) orelse default
+   -- default expression, binding const with inferred type
+   function div_or_else of (x, y : float, fallback : float) return float is begin
+      const res := div (x, y) default fallback
       return res
    end function div_or_else
 
    -- binding variable
-   function div_or_else of (x, y : float, default : float) return float is begin
-      mut res : float := default
+   function div_or_else of (x, y : float, fallback : float) return float is begin
+      mut res : float := fallback
       res := x / y when y ~= 0
       return res
    end function div_or_else
@@ -202,19 +228,19 @@ procedure main is begin
    end procedure ping
 
    -- `if .. is` expression for single arm pattern match
-   function div_or_else of (x, y : float, default : float) return float is begin
+   function div_or_else of (x, y : float, fallback : float) return float is begin
       if div (x, y) is some (val) then
          return val
       end if
 
       return x / y when y ~= 0
-      return default
+      return fallback
    end function div_or_else
 
    -- single case expression function
-   function div_or_else of (x, y : float, default : float) return float is
+   function div_or_else of (x, y : float, fallback : float) return float is
       (case (x, y) is
-         (_, 0) => default
+         (_, 0) => fallback
          _ => x / y
       end case)
 
@@ -228,6 +254,15 @@ procedure main is begin
          value.a += value.b
       end procedure do_something
    end procedure do_something_else
+
+   -- function type and use
+   procedure tick of (callback : procedure of (tick_num : int)) is begin
+      static mut count : int := 0
+
+      if count % 60 = 0 then
+         callback (count)
+      end if
+   end procedure tick
 
    -- module
    module My_Module is

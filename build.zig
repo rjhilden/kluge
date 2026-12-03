@@ -25,20 +25,22 @@ pub fn build(b: *std.Build) !void {
         },
     });
 
-    const main_exe = b.addExecutable(.{
-        .name = "my_compiler",
-        .root_module = b.createModule(.{
-            .target = target,
-            .optimize = optimize,
-            .root_source_file = b.path("src/main.zig"),
+    const main_module = b.createModule(.{
+        .target = target,
+        .optimize = optimize,
+        .root_source_file = b.path("src/main.zig"),
 
-            .imports = &.{
-                .{ .name = "parsing", .module = parsing_module },
-                .{ .name = "typechecking", .module = typechecking_module },
-            },
-        }),
+        .imports = &.{
+            .{ .name = "parsing", .module = parsing_module },
+            .{ .name = "typechecking", .module = typechecking_module },
+        },
     });
-    b.getInstallStep().dependOn(&main_exe.step);
+
+    const main_exe = b.addExecutable(.{
+        .name = "kluge",
+        .root_module = main_module,
+    });
+    b.installArtifact(main_exe);
 
     const run_exe = b.addRunArtifact(main_exe);
     const run_step = b.step("run", "Run the program");
@@ -63,4 +65,12 @@ pub fn build(b: *std.Build) !void {
         }));
         test_step.dependOn(&tests.step);
     }
+
+    const check_exe = b.addExecutable(.{
+        .name = "kluge",
+        .root_module = main_module,
+    });
+
+    const check_step = b.step("check", "Check for compile errors");
+    check_step.dependOn(&check_exe.step);
 }
